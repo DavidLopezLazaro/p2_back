@@ -1,22 +1,60 @@
-//
-//git add .
-//git commit -m "Solución p2"
-//git branch -M main
-//git remote add origin git@github.com:DavidLopezLazaro/p2_back.git
-//git push -u origin main
-
-import express, { type Request, type Response } from "express";
+import express from "express";
 import cors from "cors";
 import axios from "axios";
 
 type LD = {
-  id: number
-  filmName: string
-  rotationType: string, // "CAV" | "CLV"
-  region: string,
-  lengthMinutes: number,
-  videoFormat: string // "NTSC" | "PAL"
-}
+  id: number;
+  filmName: string;
+  rotationType: "CAV" | "CLV";
+  region: string;
+  lengthMinutes: number;
+  videoFormat: "NTSC" | "PAL";
+};
+
+const validateData = (req: any, res: any, next: any) => {
+  const data = req.body;
+
+  if (typeof data !== "object" || data === null) {
+    return res.status(400).json({ error: "No es JSON" });
+  }
+
+  const errors: string[] = [];
+  const atributosRequeridos = ["id", "filmName", "rotationType", "region", "lengthMinutes", "videoFormat"];
+
+  if (req.method !== "PUT") {
+    atributosRequeridos.forEach((field) => {
+      if (!(field in data)) {
+        errors.push("Falta el campo " + field);
+      }
+    });
+    if (errors.length > 0) {
+      return res.status(400).json({ error: "Datos incompletos", details: errors });
+    }
+  }
+
+  if ("id" in data && typeof data.id !== "number") errors.push("El campo 'id' debe ser un número");
+
+  if ("filmName" in data && (typeof data.filmName !== "string" || data.filmName.trim() === ""))
+    errors.push("El campo 'filmName' debe ser una cadena de texto no vacía");
+
+  if ("region" in data && (typeof data.region !== "string" || data.region.trim() === ""))
+    errors.push("El campo 'region' debe ser una cadena de texto no vacía");
+
+  if ("lengthMinutes" in data && (typeof data.lengthMinutes !== "number" || data.lengthMinutes <= 0))
+    errors.push("El campo 'lengthMinutes' debe ser un número mayor que 0");
+
+  if ("rotationType" in data && !["CAV", "CLV"].includes(data.rotationType))
+    errors.push("rotationType debe ser 'CAV' o 'CLV'");
+  
+  if ("videoFormat" in data && !["NTSC", "PAL"].includes(data.videoFormat))
+    errors.push("videoFormat debe ser 'NTSC' o 'PAL'");
+
+  if (errors.length > 0) {
+    return res.status(400).json({ error: "Datos inválidos", details: errors });
+  }
+
+  next();
+};
 
 let discs: LD[] = [
   { id: 1, filmName: "Interstellar", rotationType: "CAV", region: "MAD", lengthMinutes: 181, videoFormat: "NTSC" },
@@ -30,105 +68,70 @@ const port = 3000;
 app.use(cors());
 app.use(express.json());
 
-app.get("/discs", (req: Request, res: Response) => {
+app.get("/discs", (req, res) => {
   res.json(discs);
 });
 
-app.get("/discs/:id", (req: Request, res: Response) => {
+app.get("/discs/:id", (req, res) => {
   const id = Number(req.params.id);
   const disc = discs.find((d) => d.id === id);
-
-  return disc
-    ? res.json(disc)
-    : res.status(404).json({ error: "Disco no encontrado" });
+  return disc ? res.json(disc) : res.status(404).json({ error: "Disco no encontrado" });
 });
 
-app.post("/discs", (req: Request, res: Response) => {
-  try {
-    const newDisc: LD = {
-      id: Date.now(), // generamos id en servidor
-      ...req.body,
-    };
-
-    discs.push(newDisc);
-    res.status(201).json(newDisc);
-  } catch (err: any) {
-    res.status(500).json({ error: "Error al crear el disco", detail: err.message });
-  }
+app.post("/discs", validateData, (req, res) => {
+  const newDisc: LD = { id: Date.now(), ...req.body };
+  discs.push(newDisc);
+  res.status(201).json(newDisc);
 });
 
-app.delete("/discs/:id", (req: Request, res: Response) => {
-  try {
-    const id = Number(req.params.id);
-    const exists = discs.some((d) => d.id === id);
-
-    if (!exists)
-      return res.status(404).json({ error: "Disco no encontrado" });
-
-    discs = discs.filter((d) => d.id !== id);
-
-    res.json({ message: "Disco eliminado correctamente" });
-  } catch (err: any) {
-    res.status(500).json({ error: "Error al eliminar el disco", detail: err.message });
-  }
+app.put("/discs/:id", validateData, (req, res) => {
+  const id = Number(req.params.id);
+  const index = discs.findIndex((d) => d.id === id);
+  if (index === -1) return res.status(404).json({ error: "Disco no encontrado" });
+  discs[index] = { ...discs[index], ...req.body, id };
+  res.json({ message: "Disco actualizado correctamente", disc: discs[index] });
 });
 
-app.put("/discs/:id", (req: Request, res: Response) => {
-  try {
-    const id = Number(req.params.id);
-    const index = discs.findIndex((d) => d.id === id);
-
-    if (index === -1)
-      return res.status(404).json({ error: "Disco no encontrado" });
-
-    discs[index] = { ...discs[index], ...req.body, id };
-
-    res.json({
-      message: "Disco actualizado correctamente",
-      disc: discs[index],
-    });
-  } catch (err: any) {
-    res
-      .status(500)
-      .json({ error: "Error al actualizar el disco", detail: err.message });
-  }
+app.delete("/discs/:id", (req, res) => {
+  const id = Number(req.params.id);
+  const exists = discs.some((d) => d.id === id);
+  if (!exists) return res.status(404).json({ error: "Disco no encontrado" });
+  discs = discs.filter((d) => d.id !== id);
+  res.json({ message: "Disco eliminado correctamente" });
 });
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const testApi = async () => {
   await delay(1000);
-
   const baseURL = "http://localhost:" + port;
-
   try {
     const initial = await axios.get<LD[]>(baseURL + "/discs");
     console.log("Lista inicial:", initial.data);
 
-    const toCreate = { filmName: "Dunkink", rotationType: "CLV", region: "BER", lengthMinutes: 171, videoFormat: "PAL" };
+    const toCreate = {
+      id: Date.now(),
+      filmName: "Dunkink",
+      rotationType: "CLV",
+      region: "BER",
+      lengthMinutes: 171,
+      videoFormat: "PAL",
+    };
     const created = await axios.post<LD>(baseURL + "/discs", toCreate);
     console.log("Disco creado:", created.data);
 
-    const afterCreate = await axios.get<LD[]>(baseURL + "/discs");
-    console.log("Lista tras crear:", afterCreate.data);
-
-    const updated = await axios.put<{ message: string; disc: LD }>(baseURL+"/discs/"+created.data.id,
+    const updated = await axios.put<{ message: string; disc: LD }>(
+      baseURL + "/discs/" + created.data.id,
       { filmName: "Dunkirk", lengthMinutes: 106 }
     );
     console.log("Disco actualizado:", updated.data);
 
-    const byId = await axios.get<LD>(`${baseURL}/discs/${created.data.id}`);
-    console.log("Disco por id tras update:", byId.data);
-
     await axios.delete(baseURL + "/discs/" + created.data.id);
-    console.log("Disco con id=" + created.data.id + " eliminado.");
-
-    const finalList = await axios.get<LD[]>(baseURL + "/discs");
-    console.log("Lista final:", finalList.data);
+    console.log("Disco eliminado correctamente");
   } catch (err: any) {
-    console.error("Fallo en Axios:", err.message);
+    console.error("Error en test:", err.response?.data || err.message);
   }
-}
+};
 
 app.listen(port, async () => {
   console.log("Servidor iniciado en http://localhost:" + port);
